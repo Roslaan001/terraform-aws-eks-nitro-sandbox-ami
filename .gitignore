@@ -1,0 +1,6 @@
+.DS_Store
+.terraform/
+packer_cache/
+*.log
+*.manifest.json
+*.version-info.json
