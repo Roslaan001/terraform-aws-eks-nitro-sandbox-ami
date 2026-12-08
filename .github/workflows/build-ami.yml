@@ -8,9 +8,14 @@ on:
         required: true
         type: string
       aws_region:
-        description: AWS Region to build and publish into
+        description: AWS Region where Packer builds the source AMI
         required: true
         default: eu-west-2
+        type: string
+      target_regions:
+        description: Comma-separated publication Regions, or all-enabled for every enabled commercial Region
+        required: true
+        default: all-enabled
         type: string
       build_subnet_id:
         description: Public subnet ID for the temporary Packer builder
@@ -48,13 +53,13 @@ permissions:
   id-token: write
 
 concurrency:
-  group: nitro-ami-${{ inputs.aws_region }}
+  group: nitro-ami-regional-publish
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 360
     steps:
       - name: Check out builder
         uses: actions/checkout@v7
@@ -97,65 +102,44 @@ jobs:
           echo "ami_id=${ami_id}" >> "${GITHUB_OUTPUT}"
           echo "manifest=${manifest}" >> "${GITHUB_OUTPUT}"
 
-      - name: Confirm AMI is available and optionally share it publicly
+      - name: Copy and publish AMI in target Regions
+        id: publish
         env:
           AMI_ID: ${{ steps.build.outputs.ami_id }}
           AWS_REGION: ${{ inputs.aws_region }}
+          SOURCE_REGION: ${{ inputs.aws_region }}
+          SOURCE_MANIFEST: ${{ steps.build.outputs.manifest }}
+          TARGET_REGIONS: ${{ inputs.target_regions }}
           PUBLISH_PUBLIC: ${{ inputs.publish_public }}
         run: |
           set -euo pipefail
-          aws ec2 wait image-available --region "${AWS_REGION}" --image-ids "${AMI_ID}"
-          if [[ "${PUBLISH_PUBLIC}" == "true" ]]; then
-            initial_state="$(aws ec2 get-image-block-public-access-state --region "${AWS_REGION}" --query ImageBlockPublicAccessState --output text)"
-            restore_block=false
-            if [[ "${initial_state}" == "block-new-sharing" ]]; then
-              aws ec2 disable-image-block-public-access --region "${AWS_REGION}"
-              restore_block=true
-              trap 'aws ec2 enable-image-block-public-access --region "${AWS_REGION}" --image-block-public-access-state block-new-sharing >/dev/null' EXIT
-              deadline=$((SECONDS + 600))
-              until [[ "$(aws ec2 get-image-block-public-access-state --region "${AWS_REGION}" --query ImageBlockPublicAccessState --output text)" == "unblocked" ]]; do
-                if (( SECONDS >= deadline )); then
-                  echo "Timed out waiting for the AMI sharing block to disable" >&2
-                  exit 1
-                fi
-                sleep 15
-              done
-            fi
-            aws ec2 modify-image-attribute --region "${AWS_REGION}" \
-              --image-id "${AMI_ID}" --launch-permission 'Add=[{Group=all}]'
-            is_public="$(aws ec2 describe-images --region "${AWS_REGION}" --image-ids "${AMI_ID}" --query 'Images[0].Public' --output text)"
-            [[ "${is_public}" == "True" ]]
-            if [[ "${restore_block}" == "true" ]]; then
-              aws ec2 enable-image-block-public-access --region "${AWS_REGION}" \
-                --image-block-public-access-state block-new-sharing
-              trap - EXIT
-            fi
-          fi
+          ./scripts/publish-regions.sh | tee publish.log
+          manifests="$(sed -n 's/^MANIFEST=//p' publish.log | paste -sd ' ' -)"
+          test -n "${manifests}"
+          echo "manifest_paths=${manifests}" >> "${GITHUB_OUTPUT}"
 
       - name: Save and push AMI manifest
         env:
-          AMI_ID: ${{ steps.build.outputs.ami_id }}
-          AWS_REGION: ${{ inputs.aws_region }}
           KUBERNETES_VERSION: ${{ inputs.kubernetes_version }}
           ARCH: ${{ inputs.architecture }}
           PUBLISH_PUBLIC: ${{ inputs.publish_public }}
-          MANIFEST: ${{ steps.build.outputs.manifest }}
+          MANIFEST_PATHS: ${{ steps.publish.outputs.manifest_paths }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "${PUBLISH_PUBLIC}" == "true" ]]; then
-            jq '. + {public: true}' "${MANIFEST}" > "${MANIFEST}.tmp"
-            mv "${MANIFEST}.tmp" "${MANIFEST}"
-          else
-            jq '. + {public: false}' "${MANIFEST}" > "${MANIFEST}.tmp"
-            mv "${MANIFEST}.tmp" "${MANIFEST}"
-          fi
+          read -r -a manifests <<< "${MANIFEST_PATHS}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "${MANIFEST}"
-          git commit -m "Publish ${AMI_ID} AMI manifest for ${AWS_REGION}"
+          git add -- "${manifests[@]}"
+          git commit -m "Publish Nitro Sandbox AMIs in AWS Regions"
           git push
-          release_tag="ami-${KUBERNETES_VERSION}-${ARCH}-${AWS_REGION}-$(date -u +%Y%m%d%H%M%S)"
-          gh release create "${release_tag}" "${MANIFEST}" \
-            --title "Nitro Sandbox AMI ${KUBERNETES_VERSION} ${ARCH} ${AWS_REGION}" \
-            --notes "AMI ID: ${AMI_ID}. Public launch permission: ${PUBLISH_PUBLIC}."
+          release_tag="ami-${KUBERNETES_VERSION}-${ARCH}-$(date -u +%Y%m%d%H%M%S)-${GITHUB_RUN_ID}"
+          {
+            echo "Regional AMI manifests (public: ${PUBLISH_PUBLIC}):"
+            for manifest in "${manifests[@]}"; do
+              printf -- '- `%s`: `%s`\n' "$(jq -r '.region' "${manifest}")" "$(jq -r '.ami_id' "${manifest}")"
+            done
+          } > release-notes.md
+          gh release create "${release_tag}" "${manifests[@]}" \
+            --title "Nitro Sandbox AMI ${KUBERNETES_VERSION} ${ARCH} regional release" \
+            --notes-file release-notes.md

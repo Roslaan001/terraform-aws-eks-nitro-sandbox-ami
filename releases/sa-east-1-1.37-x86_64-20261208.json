@@ -1,0 +1,19 @@
+{
+  "region": "sa-east-1",
+  "kubernetes_version": "1.37",
+  "eks_bundle_version": "1.37.1",
+  "architecture": "x86_64",
+  "ami_id": "ami-0be5b4c6ce9a38cc7",
+  "ami_name": "roslaan001-eks-nitro-sandbox-al2023-1.37-x86_64-20261208-copy-ami-06ae392d268946961",
+  "public": true,
+  "encrypted": false,
+  "source_ami_id": "ami-027d938bab73f9bc2",
+  "amazon_eks_ami_ref": "v20261119",
+  "amazon_eks_ami_commit": "34efd7b45ad1421f5142d0dc15898951e79a8f5a",
+  "eks_bundle_release_date": "2026-11-17",
+  "firecracker_version": "v1.18.0",
+  "built_at": "2026-12-07T23:01:04Z",
+  "published_at": "2026-12-08T06:13:18Z",
+  "copied_from_region": "eu-west-2",
+  "copied_from_ami_id": "ami-06ae392d268946961"
+}

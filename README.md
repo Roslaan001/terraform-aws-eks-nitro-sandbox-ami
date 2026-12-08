@@ -6,9 +6,29 @@ EKS Auto Mode already includes Nitro Sandbox support. Use a published image for 
 
 ## Use a published AMI
 
-For EKS Kubernetes `1.37`, x86_64, in `eu-west-2`, use AMI ID **`ami-06ae392d268946961`**. The release manifest is [`releases/eu-west-2-1.37-x86_64-20261208.json`](releases/eu-west-2-1.37-x86_64-20261208.json). Select the AMI in your launch template and use that launch template for your EKS node group. Configure the launch template to enable Nitro Enclaves, choose a supported instance type, and provide the AL2023 `nodeadm` `NodeConfig` for your cluster and node IAM role. No AMI build command is needed.
+For EKS Kubernetes `1.37`, x86_64, select the AMI ID for your AWS Region. The image has been copied and published in all 17 commercial AWS Regions enabled in the publisher account:
 
-AMI IDs are regional. This published image is available in `eu-west-2`; users in another Region need an image copy in that Region. The publisher can provide additional regional copies and list each ID in the release manifests.
+| AWS Region | EKS 1.37 x86_64 AMI |
+| --- | --- |
+| `ap-northeast-1` | [`ami-03cd22ae324e0d770`](releases/ap-northeast-1-1.37-x86_64-20261208.json) |
+| `ap-northeast-2` | [`ami-0f766a304fa4acd16`](releases/ap-northeast-2-1.37-x86_64-20261208.json) |
+| `ap-northeast-3` | [`ami-075dca8945bf4d7c3`](releases/ap-northeast-3-1.37-x86_64-20261208.json) |
+| `ap-south-1` | [`ami-02e044fe5feaf43ff`](releases/ap-south-1-1.37-x86_64-20261208.json) |
+| `ap-southeast-1` | [`ami-01b5ed69f70376e39`](releases/ap-southeast-1-1.37-x86_64-20261208.json) |
+| `ap-southeast-2` | [`ami-01b2c2d953f4af045`](releases/ap-southeast-2-1.37-x86_64-20261208.json) |
+| `ca-central-1` | [`ami-00b456346753b52ec`](releases/ca-central-1-1.37-x86_64-20261208.json) |
+| `eu-central-1` | [`ami-0aa6be034a73d7e7e`](releases/eu-central-1-1.37-x86_64-20261208.json) |
+| `eu-north-1` | [`ami-0eb4eac855dc48f5b`](releases/eu-north-1-1.37-x86_64-20261208.json) |
+| `eu-west-1` | [`ami-0aadcefc23b982370`](releases/eu-west-1-1.37-x86_64-20261208.json) |
+| `eu-west-2` | [`ami-06ae392d268946961`](releases/eu-west-2-1.37-x86_64-20261208.json) |
+| `eu-west-3` | [`ami-01afa128328e4b2c1`](releases/eu-west-3-1.37-x86_64-20261208.json) |
+| `sa-east-1` | [`ami-0be5b4c6ce9a38cc7`](releases/sa-east-1-1.37-x86_64-20261208.json) |
+| `us-east-1` | [`ami-0aca5564570afcb01`](releases/us-east-1-1.37-x86_64-20261208.json) |
+| `us-east-2` | [`ami-0c914ca35716de8e5`](releases/us-east-2-1.37-x86_64-20261208.json) |
+| `us-west-1` | [`ami-09810b90b467c7d3b`](releases/us-west-1-1.37-x86_64-20261208.json) |
+| `us-west-2` | [`ami-0c2cbd149b906d301`](releases/us-west-2-1.37-x86_64-20261208.json) |
+
+Use your Region's AMI in an EKS launch template, enable Nitro Enclaves, choose a supported instance type, and provide the AL2023 `nodeadm` `NodeConfig` for your cluster and node IAM role. No AMI build or copy command is needed. If a Region isn't listed, it isn't published there yet. Each linked manifest contains the AMI metadata for that Region.
 
 ## What is published
 
@@ -39,11 +59,11 @@ The generated AMI includes the Nitro Sandbox runtime, matching AWS guest artifac
 
 ## For maintainers: GitHub Actions build and release
 
-Run **Build Nitro Sandbox AMI** from Actions. Configure the repository with an AWS IAM role that trusts GitHub OIDC and grants only the EC2, SSM, and related permissions needed by the pinned AWS Packer build. Supply that role ARN and a public build subnet ID as workflow inputs. The workflow stores the AMI manifest in `releases/`, commits the manifest, and attaches it to a GitHub release.
+Run **Build Nitro Sandbox AMI** from Actions. Configure the repository with an AWS IAM role that trusts GitHub OIDC and grants the EC2, SSM, and related permissions needed by the pinned AWS Packer build and regional publishing. Supply that role ARN and a public build subnet ID as workflow inputs. The workflow stores regional AMI manifests in `releases/`, commits them, and attaches them to a GitHub release.
 
-The workflow role also needs `ec2:DisableImageBlockPublicAccess` and `ec2:EnableImageBlockPublicAccess` if the Region’s AMI sharing block is enabled. The workflow restores the original block state after sharing.
+The workflow role needs `ec2:CopyImage`, `ec2:DescribeRegions`, `ec2:DescribeImages`, `ec2:ModifyImageAttribute`, `ec2:GetImageBlockPublicAccessState`, and the AMI block disable/enable actions in each target Region. If a Region's AMI sharing block is enabled, the workflow temporarily disables it to publish that Region's AMI and restores the original state immediately afterward.
 
-The workflow does not run on pushes. Build AMIs in each target Region; AMI IDs are regional. Cross-region copies are a separate operation and should be recorded as separate manifest entries.
+The workflow does not run on pushes. It builds one source AMI, copies it to each requested target Region (`all-enabled` by default), publishes the regional images, and writes one manifest per Region. The publisher account must have those Regions enabled. Each AMI ID is regional.
 
 ## EKS node group setup
 
