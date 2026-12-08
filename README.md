@@ -46,6 +46,16 @@ For EKS Kubernetes `1.37`, x86_64, select the AMI ID for your AWS Region. The im
 
 Use your Region's AMI in an EKS launch template, enable Nitro Enclaves, choose a supported instance type, and provide the AL2023 `nodeadm` `NodeConfig` for your cluster and node IAM role. No AMI build or copy command is needed. If a Region isn't listed, it isn't published there yet. Each linked manifest contains the AMI metadata for that Region.
 
+### Console and node-group steps
+
+1. In the EC2 console, switch to the same Region as your EKS cluster. Open **AMIs** or the launch wizard's **Community AMIs** list and search for the AMI ID in the table above. The image will not appear in other Regions.
+2. Create an EC2 launch template using that AMI. In **Advanced details**, enable **Nitro Enclave**; choose an enclave-capable instance type and configure the security group, instance profile, and storage.
+3. For an EKS managed node group, select the launch template when creating the node group. For a self-managed node group, use the same launch template in its Auto Scaling group. Use the AMI's matching Kubernetes version and architecture.
+4. Supply the AL2023 `nodeadm` `NodeConfig` as multipart user data. It must include the cluster name, API endpoint, certificate authority data, and service CIDR. Attach the normal EKS node IAM role and required cluster access entry or `aws-auth` mapping.
+5. Once nodes join, install the cluster-level `RuntimeClass` resources and schedule an isolated workload according to AWS's setup guide.
+
+AWS's [isolated workload setup](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-isolated-setup.html) has the current `NodeConfig`, RuntimeClass, and workload examples. These launch steps apply to managed and self-managed node groups; EKS Auto Mode already supplies its own Nitro Sandbox support.
+
 ## What is published
 
 The AMI stays in Amazon EC2; a GitHub repository cannot contain or transfer an AMI image. This repository contains the reproducible builder and its release manifests, which map AWS Region, architecture, Kubernetes version, and build metadata to the AMI ID. A public AMI is shared through EC2 launch permissions, then its ID and build manifest are committed here and attached to a GitHub release.
