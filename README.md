@@ -56,6 +56,78 @@ Use your Region's AMI in an EKS launch template, enable Nitro Enclaves, choose a
 
 AWS's [isolated workload setup](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-isolated-setup.html) has the current `NodeConfig`, RuntimeClass, and workload examples. These launch steps apply to managed and self-managed node groups; EKS Auto Mode already supplies its own Nitro Sandbox support.
 
+### With Terraform
+
+Pin your Region's AMI ID from the table above (or look it up with `data "aws_ami"` filtering `name = "roslaan001-eks-nitro-sandbox-al2023-1.37-x86_64-*"`). Omit `ami_type`, `instance_types`, and `eks.amazonaws.com/nitro-sandbox` from `aws_eks_node_group`—the launch template supplies the image and instance type, and this AMI sets the node label automatically via `kubelet`:
+
+```hcl
+resource "aws_launch_template" "nitro" {
+  name_prefix   = "eks-nitro-sandbox-"
+  image_id      = "ami-06ae392d268946961" # eu-west-2 (replace for your Region)
+  instance_type = "m8i.xlarge"            # enclave-capable x86_64 instance
+
+  enclave_options {
+    enabled = true
+  }
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  user_data = base64encode(<<-EOF
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+--BOUNDARY
+Content-Type: application/node.eks.aws
+
+apiVersion: node.eks.aws/v1alpha1
+kind: NodeConfig
+spec:
+  cluster:
+    name: ${aws_eks_cluster.this.name}
+    apiServerEndpoint: ${aws_eks_cluster.this.endpoint}
+    certificateAuthority: ${aws_eks_cluster.this.certificate_authority[0].data}
+    cidr: ${aws_eks_cluster.this.kubernetes_network_config[0].service_ipv4_cidr}
+--BOUNDARY--
+EOF
+  )
+}
+
+resource "aws_eks_node_group" "nitro" {
+  cluster_name    = aws_eks_cluster.this.name
+  node_group_name = "nitro-sandbox"
+  node_role_arn   = aws_iam_role.node.arn
+  subnet_ids      = var.subnet_ids
+
+  launch_template {
+    id      = aws_launch_template.nitro.id
+    version = aws_launch_template.nitro.latest_version
+  }
+
+  scaling_config {
+    desired_size = 1
+    min_size     = 1
+    max_size     = 3
+  }
+}
+```
+
+After the node joins, apply the `isolated-sandbox` and `confidential-sandbox` `RuntimeClass` objects from AWS's [Nitro Sandbox AMI guide](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-ami-create-update.html).
+
+### Other IaC tools and AWS SDKs
+
+All IaC tools and AWS SDKs pass the same EC2 launch template and EKS `CreateNodegroup` parameters:
+
+| Tool | Nitro Enclaves setting | Key notes |
+| --- | --- | --- |
+| **AWS CDK** | `CfnLaunchTemplate` with `launchTemplateData: { imageId, instanceType, enclaveOptions: { enabled: true }, userData }` | Attach the launch template to `Nodegroup` / `CfnNodegroup` without `amiType`, `instanceTypes`, or `eks.amazonaws.com/` labels. |
+| **Pulumi** | `aws.ec2.LaunchTemplate` with `enclaveOptions: { enabled: true }` | Reference the launch template from `aws.eks.NodeGroup`; pass MIME multipart `NodeConfig` in `userData`. |
+| **CloudFormation** | `AWS::EC2::LaunchTemplate` with `EnclaveOptions: { Enabled: true }` | Reference in `AWS::EKS::Nodegroup` `LaunchTemplate`; omit `AmiType`, `InstanceTypes`, and reserved `eks.amazonaws.com/` labels. |
+| **AWS SDKs** (`boto3`, JS, Go) | `create_launch_template` with `EnclaveOptions={'Enabled': True}` | Pass the launch template to `eks.create_nodegroup` (`launchTemplate={...}`) and look up AMIs with `ec2.describe_images` if not pinned. |
+
 ## What is published
 
 The AMI stays in Amazon EC2; a GitHub repository cannot contain or transfer an AMI image. This repository contains the reproducible builder and its release manifests, which map AWS Region, architecture, Kubernetes version, and build metadata to the AMI ID. A public AMI is shared through EC2 launch permissions, then its ID and build manifest are committed here and attached to a GitHub release.
