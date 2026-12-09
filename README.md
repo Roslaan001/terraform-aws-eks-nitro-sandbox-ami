@@ -50,7 +50,7 @@ Use your Region's AMI in an EKS launch template, enable Nitro Enclaves, choose a
 
 1. In the EC2 console, switch to the same Region as your EKS cluster. Open **AMIs** or the launch wizard's **Community AMIs** list and search for the AMI ID in the table above. The image will not appear in other Regions.
 2. Create an EC2 launch template using that AMI. In **Advanced details**, enable **Nitro Enclave** (`EnclaveOptions.Enabled = true` in automation); choose an enclave-capable instance type and configure the security group, instance profile, and storage.
-3. For an EKS managed node group, select the launch template when creating the node group. For a self-managed node group, use the same launch template in its Auto Scaling group. Use the AMI's matching Kubernetes version and architecture.
+3. For an EKS managed node group, select the launch template when creating the node group. Do not pass `eks.amazonaws.com/nitro-sandbox=true` in the managed node group's `labels` — EKS rejects the reserved `eks.amazonaws.com/` prefix on `CreateNodegroup`, and this AMI sets the label automatically via `kubelet` at bootstrap. For a self-managed node group, use the same launch template in its Auto Scaling group. Use the AMI's matching Kubernetes version and architecture.
 4. Supply the AL2023 `nodeadm` `NodeConfig` as multipart user data. It must include the cluster name, API endpoint, certificate authority data, and service CIDR. Attach the normal EKS node IAM role and required cluster access entry or `aws-auth` mapping.
 5. Once nodes join, install the cluster-level `RuntimeClass` resources and schedule an isolated workload according to AWS's setup guide.
 
