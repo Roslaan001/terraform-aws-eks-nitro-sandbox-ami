@@ -49,7 +49,7 @@ Use your Region's AMI in an EKS launch template, enable Nitro Enclaves, choose a
 ### Console and node-group steps
 
 1. In the EC2 console, switch to the same Region as your EKS cluster. Open **AMIs** or the launch wizard's **Community AMIs** list and search for the AMI ID in the table above. The image will not appear in other Regions.
-2. Create an EC2 launch template using that AMI. In **Advanced details**, enable **Nitro Enclave**; choose an enclave-capable instance type and configure the security group, instance profile, and storage.
+2. Create an EC2 launch template using that AMI. In **Advanced details**, enable **Nitro Enclave** (`EnclaveOptions.Enabled = true` in automation); choose an enclave-capable instance type and configure the security group, instance profile, and storage.
 3. For an EKS managed node group, select the launch template when creating the node group. For a self-managed node group, use the same launch template in its Auto Scaling group. Use the AMI's matching Kubernetes version and architecture.
 4. Supply the AL2023 `nodeadm` `NodeConfig` as multipart user data. It must include the cluster name, API endpoint, certificate authority data, and service CIDR. Attach the normal EKS node IAM role and required cluster access entry or `aws-auth` mapping.
 5. Once nodes join, install the cluster-level `RuntimeClass` resources and schedule an isolated workload according to AWS's setup guide.
@@ -62,9 +62,9 @@ The AMI stays in Amazon EC2; a GitHub repository cannot contain or transfer an A
 
 The GitHub Actions workflow defaults to a public release, matching this project’s purpose. Turn off `publish_public` for a private build. Public sharing makes the image launchable by any AWS account. When the regional AMI sharing block is enabled, the workflow temporarily disables it for that Region, shares this AMI, and restores the prior setting. AWS keeps this AMI public after the block is restored. Do not put secrets, customer data, or account-specific configuration into a public AMI.
 
-## For maintainers: build locally
+## Build your own AMI locally
 
-This section is only for people maintaining the image or creating a new Kubernetes version, architecture, or Region. Consumers of the published AMI can skip it.
+This section is only for building a custom AMI (for example, a different Kubernetes version, `arm64`, a private/encrypted image, or an unlisted Region). If you are using a published AMI above, you can skip it.
 
 Prerequisites: AWS credentials with permissions to launch and terminate a temporary EC2 build instance and create/register an AMI and snapshots, Packer, `make`, `git`, `jq`, `curl`, and an enclave-capable build instance type. The builder creates billable temporary EC2 and EBS resources. It limits the temporary SSH rule to the build host’s public IPv4 `/32`. If the Region has no default VPC, set `BUILD_SUBNET_ID` to a public subnet in a VPC with an internet gateway route; Packer connects to the temporary builder over SSH from the machine running Packer.
 
@@ -83,19 +83,13 @@ The script checks out the pinned AWS EKS AMI build source, enables its pod-isola
 
 The generated AMI includes the Nitro Sandbox runtime, matching AWS guest artifacts, Firecracker, the required AL2023 kernel, boot memory reservation, containerd handlers, CRI proxy, and Nitro Sandbox node label. Kubernetes `RuntimeClass` objects are cluster resources and are installed separately by the cluster setup.
 
-## For maintainers: GitHub Actions build and release
+## Build and release with GitHub Actions
 
-Run **Build Nitro Sandbox AMI** from Actions. Configure the repository with an AWS IAM role that trusts GitHub OIDC and grants the EC2, SSM, and related permissions needed by the pinned AWS Packer build and regional publishing. Supply that role ARN and a public build subnet ID as workflow inputs. The workflow stores regional AMI manifests in `releases/`, commits them, and attaches them to a GitHub release.
+To build with GitHub Actions in your own AWS account, fork this repository and run **Build Nitro Sandbox AMI** from your fork's Actions tab. Configure the repository with an AWS IAM role that trusts GitHub OIDC and grants the EC2, SSM, and related permissions needed by the pinned AWS Packer build and regional publishing. Supply that role ARN and a public build subnet ID as workflow inputs. The workflow stores regional AMI manifests in `releases/`, commits them, and attaches them to a GitHub release.
 
 The workflow role needs `ec2:CopyImage`, `ec2:DescribeRegions`, `ec2:DescribeImages`, `ec2:ModifyImageAttribute`, `ec2:GetImageBlockPublicAccessState`, and the AMI block disable/enable actions in each target Region. If a Region's AMI sharing block is enabled, the workflow temporarily disables it to publish that Region's AMI and restores the original state immediately afterward.
 
 The workflow does not run on pushes. It builds one source AMI, copies it to each requested target Region (`all-enabled` by default), publishes the regional images, and writes one manifest per Region. The publisher account must have those Regions enabled. Each AMI ID is regional.
-
-## EKS node group setup
-
-Set the published AMI ID in a launch template. Enable Nitro Enclaves on the launch template (`EnclaveOptions.Enabled = true`) and choose an instance type that supports Nitro Enclaves. For AL2023 custom AMIs, supply the required `nodeadm` `NodeConfig` for the cluster and node IAM role. Managed node groups using a custom AMI must reference a launch template; self-managed groups use the same AMI and launch settings.
-
-The AMI alone does not create the EKS cluster, install `RuntimeClass` objects, or make pods sandboxed. Follow the AWS [Nitro Sandbox AMI guide](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-ami-create-update.html) and [isolated workload setup](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-isolated-setup.html).
 
 ## AWS Marketplace
 
@@ -110,3 +104,7 @@ Update `AMAZON_EKS_AMI_REF` only after reviewing the upstream EKS AMI release an
 - [AWS: Create and update a Nitro Sandbox AMI](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-ami-create-update.html)
 - [AWS-maintained Amazon EKS AMI build specification](https://github.com/awslabs/amazon-eks-ami)
 - [AWS: Nitro Sandboxes on managed and self-managed node groups](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-isolated-setup.html)
+
+## License
+
+MIT
