@@ -4,6 +4,14 @@ Published Amazon Linux 2023 node AMIs for AWS Nitro Sandboxes on standard EKS cl
 
 EKS Auto Mode already includes Nitro Sandbox support. Use a published image for managed or self-managed node groups outside Auto Mode. The AMI can be used by either node group type, provided the node launch configuration enables Nitro Enclaves and uses an enclave-capable instance type.
 
+## One-click Launch Template (CloudFormation)
+
+Because `EnclaveOptions.Enabled = true` and the instance type are EC2 launch-time settings (not AMI attributes), you can create a ready-to-use EKS 1.37 Launch Template with Nitro Enclaves enabled, IMDSv2 hop limit `2`, AL2023 `nodeadm` `NodeConfig` user data, and automatic 33-Region AMI lookup (`amd64` / `x86_64` or `arm64` Graviton) in one click:
+
+[![Launch Stack](https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png)](https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=https://roslaan-nitro-sandbox-templates.s3.eu-west-2.amazonaws.com/eks/launch-template.yaml&stackName=eks-nitro-sandbox-launch-template)
+
+Switch to your cluster's AWS Region in the console, pick `amd64` (`m8i.xlarge` default) or `arm64` (`m8g.xlarge` default), fill in your EKS cluster details, and click **Create stack** to attach the resulting Launch Template to a managed or self-managed node group. Template source: [`cloudformation/launch-template.yaml`](cloudformation/launch-template.yaml).
+
 ## Use a published AMI
 
 For EKS Kubernetes `1.37` (`x86_64` and `arm64` / Graviton), select the AMI ID for your AWS Region. The image is public in 33 of the 34 enabled commercial AWS Regions. `me-south-1` is account-enabled, but its EC2 endpoint has not become reachable yet; that regional AMI will be added when EC2 is ready.

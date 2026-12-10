@@ -1,0 +1,237 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Creates an EC2 Launch Template pre-configured with the published EKS 1.37 AL2023
+  Nitro Sandbox AMI (x86_64 or arm64 Graviton), Nitro Enclaves enabled, IMDSv2 hop limit 2,
+  and optional AL2023 nodeadm NodeConfig user data for managed or self-managed node groups.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: Compute Configuration
+        Parameters:
+          - Architecture
+          - InstanceType
+          - RootVolumeSizeGiB
+          - LaunchTemplateName
+      - Label:
+          default: EKS Cluster Bootstrap (Required for Node Joining)
+        Parameters:
+          - ClusterName
+          - ClusterEndpoint
+          - ClusterCertificateAuthorityData
+          - ServiceIpv4Cidr
+
+Parameters:
+  Architecture:
+    Type: String
+    Default: amd64
+    AllowedValues:
+      - amd64
+      - arm64
+    Description: CPU architecture for the EKS 1.37 Nitro Sandbox AMI (amd64 = x86_64, arm64 = AWS Graviton).
+  InstanceType:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional enclave-capable EC2 instance type. Leave blank to use the default
+      (m8i.xlarge for x86_64, m8g.xlarge for arm64).
+  RootVolumeSizeGiB:
+    Type: Number
+    Default: 30
+    MinValue: 20
+    Description: Root gp3 EBS volume size in GiB.
+  LaunchTemplateName:
+    Type: String
+    Default: eks-nitro-sandbox-1-37
+    Description: Name for the EC2 Launch Template.
+  ClusterName:
+    Type: String
+    Default: ''
+    Description: >-
+      EKS cluster name for AL2023 nodeadm NodeConfig user data. Leave blank to omit user data.
+  ClusterEndpoint:
+    Type: String
+    Default: ''
+    Description: EKS cluster API server endpoint URL (https://...).
+  ClusterCertificateAuthorityData:
+    Type: String
+    Default: ''
+    Description: Base64-encoded EKS cluster certificate authority data.
+  ServiceIpv4Cidr:
+    Type: String
+    Default: 10.100.0.0/16
+    Description: EKS cluster Kubernetes service IPv4 CIDR.
+
+Conditions:
+  UseDefaultInstanceType: !Equals [!Ref InstanceType, '']
+  HasClusterConfig: !Not [!Equals [!Ref ClusterName, '']]
+
+Mappings:
+  DefaultInstanceTypeMap:
+    amd64:
+      InstanceType: m8i.xlarge
+    arm64:
+      InstanceType: m8g.xlarge
+  RegionAmiMap:
+    af-south-1:
+      amd64: ami-0b528f5a31d27899c
+      arm64: ami-0da4429c4b0529591
+    ap-east-1:
+      amd64: ami-03755f158b6af5a3e
+      arm64: ami-0f591cc6d45832883
+    ap-east-2:
+      amd64: ami-0f0d127339728e568
+      arm64: ami-0386e7a1425802c8b
+    ap-northeast-1:
+      amd64: ami-03cd22ae324e0d770
+      arm64: ami-0873b164c0d39fe06
+    ap-northeast-2:
+      amd64: ami-0f766a304fa4acd16
+      arm64: ami-04c28d3db0e935177
+    ap-northeast-3:
+      amd64: ami-075dca8945bf4d7c3
+      arm64: ami-017465fdc45fd6fec
+    ap-south-1:
+      amd64: ami-02e044fe5feaf43ff
+      arm64: ami-0fab587d834f91868
+    ap-south-2:
+      amd64: ami-0bfe36a60c929fbc1
+      arm64: ami-0a46a3c2f3164af41
+    ap-southeast-1:
+      amd64: ami-01b5ed69f70376e39
+      arm64: ami-0e6c5e78700e475ec
+    ap-southeast-2:
+      amd64: ami-01b2c2d953f4af045
+      arm64: ami-070910d83d3f17b2a
+    ap-southeast-3:
+      amd64: ami-077191e1d78e7fb6a
+      arm64: ami-076394d83430ee5cf
+    ap-southeast-4:
+      amd64: ami-004288c10fd7ab100
+      arm64: ami-0d6e86f6dcdc78d7e
+    ap-southeast-5:
+      amd64: ami-050d6d583ed539ce8
+      arm64: ami-06fe7988fa5aff666
+    ap-southeast-6:
+      amd64: ami-0282a45bd9974829c
+      arm64: ami-0cf0f6eb4ed367e41
+    ap-southeast-7:
+      amd64: ami-01a58f3213617f9ab
+      arm64: ami-0fc082a58b1d5bebf
+    ca-central-1:
+      amd64: ami-00b456346753b52ec
+      arm64: ami-0991461afddafc844
+    ca-west-1:
+      amd64: ami-020c8b71074f1b72e
+      arm64: ami-0bc25180cc88f8722
+    eu-central-1:
+      amd64: ami-0aa6be034a73d7e7e
+      arm64: ami-0c3ee3ed0b3b0fd04
+    eu-central-2:
+      amd64: ami-04f0b57d870b4fbaf
+      arm64: ami-0807e88bf67ffc9fb
+    eu-north-1:
+      amd64: ami-0eb4eac855dc48f5b
+      arm64: ami-03c453da0c2c4a765
+    eu-south-1:
+      amd64: ami-09be23a69d8bc7a79
+      arm64: ami-06abd47ca8196b1c3
+    eu-south-2:
+      amd64: ami-09bca2fc38b4ec1d1
+      arm64: ami-045ffa4945a22f7ad
+    eu-west-1:
+      amd64: ami-0aadcefc23b982370
+      arm64: ami-0a984df9ebadb7610
+    eu-west-2:
+      amd64: ami-06ae392d268946961
+      arm64: ami-009044b7c184942f6
+    eu-west-3:
+      amd64: ami-01afa128328e4b2c1
+      arm64: ami-0098c786e3c978ef8
+    il-central-1:
+      amd64: ami-055000505217246c1
+      arm64: ami-0fe90a4ef6d0d05d5
+    me-central-1:
+      amd64: ami-098e647be89f5539a
+      arm64: ami-0effeeea4a85b887a
+    mx-central-1:
+      amd64: ami-0feaae368ddf09a45
+      arm64: ami-04a4bed808695a5a2
+    sa-east-1:
+      amd64: ami-0be5b4c6ce9a38cc7
+      arm64: ami-07b80b099d8fc0276
+    us-east-1:
+      amd64: ami-0aca5564570afcb01
+      arm64: ami-00e5cc6d7f55d7f64
+    us-east-2:
+      amd64: ami-0c914ca35716de8e5
+      arm64: ami-0b0489017125e19ac
+    us-west-1:
+      amd64: ami-09810b90b467c7d3b
+      arm64: ami-016f0df8b51652cb0
+    us-west-2:
+      amd64: ami-0c2cbd149b906d301
+      arm64: ami-0e51d8f38362e21cb
+
+Resources:
+  EksNitroSandboxLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Ref LaunchTemplateName
+      VersionDescription: EKS 1.37 Nitro Sandbox AMI with Nitro Enclaves enabled
+      LaunchTemplateData:
+        ImageId: !FindInMap [RegionAmiMap, !Ref 'AWS::Region', !Ref Architecture]
+        InstanceType: !If
+          - UseDefaultInstanceType
+          - !FindInMap [DefaultInstanceTypeMap, !Ref Architecture, InstanceType]
+          - !Ref InstanceType
+        EnclaveOptions:
+          Enabled: true
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 2
+        UserData: !If
+          - HasClusterConfig
+          - !Base64
+            Fn::Sub: |
+              MIME-Version: 1.0
+              Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+              --BOUNDARY
+              Content-Type: application/node.eks.aws
+
+              apiVersion: node.eks.aws/v1alpha1
+              kind: NodeConfig
+              spec:
+                cluster:
+                  name: ${ClusterName}
+                  apiServerEndpoint: ${ClusterEndpoint}
+                  certificateAuthority: ${ClusterCertificateAuthorityData}
+                  cidr: ${ServiceIpv4Cidr}
+              --BOUNDARY--
+          - !Ref 'AWS::NoValue'
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeSize: !Ref RootVolumeSizeGiB
+              VolumeType: gp3
+              DeleteOnTermination: true
+
+Outputs:
+  LaunchTemplateId:
+    Description: ID of the EKS 1.37 Nitro Sandbox Launch Template
+    Value: !Ref EksNitroSandboxLaunchTemplate
+  LaunchTemplateName:
+    Description: Name of the EKS 1.37 Nitro Sandbox Launch Template
+    Value: !Ref LaunchTemplateName
+  AmiId:
+    Description: Published EKS 1.37 Nitro Sandbox AMI ID selected for this Region and architecture
+    Value: !FindInMap [RegionAmiMap, !Ref 'AWS::Region', !Ref Architecture]
+  InstanceType:
+    Description: EC2 instance type configured in the Launch Template
+    Value: !If
+      - UseDefaultInstanceType
+      - !FindInMap [DefaultInstanceTypeMap, !Ref Architecture, InstanceType]
+      - !Ref InstanceType
